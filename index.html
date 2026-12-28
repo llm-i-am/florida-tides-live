@@ -235,12 +235,16 @@ function combineRegional(target,gauges,now){
  for(const g of gauges){if(!g||!GRAPH_ANCHORS.includes(String(g.id))||!Number.isFinite(g.observationTime)||!Number.isFinite(g.residual)||!g.graphHarmonic||!g.graphQuality)continue;
   const ageMinutes=(now-g.observationTime)/60000;if(ageMinutes< -8||ageMinutes>=66)continue;
   const previous=unique.get(g.id);if(!previous||previous.observationTime<g.observationTime)unique.set(g.id,{...g,ageMinutes});}
- const valid=[...unique.values()];
+ const available=[...unique.values()];
+ // A clamped prediction site's directly linked reading contributes 100%.
+ // Other, potentially distant anchors cannot alter that local measurement.
+ const direct=target==='8726809'?'8726724':target;
+ const directReading=available.find(g=>g.id===direct);
+ const valid=directReading?[directReading]:available;
  if(!valid.length)return {combined:null,reason:'No fresh eligible regional gauge readings'};
  if(valid.some(g=>Math.abs(g.residual)>2))return {combined:null,reason:'Large water-level departure · NOAA baseline only'};
  // Isolated observations do not establish a regional correction.
  if(Math.max(...valid.map(g=>g.residual))-Math.min(...valid.map(g=>g.residual))>1.25)return {combined:null,reason:'Regional gauges disagree · NOAA baseline only'};
- const direct=target==='8726809'?'8726724':target;
  if(valid.length<2&&!valid.some(g=>g.id===direct))return {combined:null,reason:'Insufficient regional gauge coverage'};
  const anchors=Object.fromEntries(valid.map(g=>[g.id,g.residual]));
  const raw=harmonicResidual(target,anchors);
@@ -249,8 +253,10 @@ function combineRegional(target,gauges,now){
  // Staleness taper reduces confidence smoothly to zero by 66 minutes.
  const shares=valid.map(g=>harmonicResidual(target,Object.fromEntries(valid.map(a=>[a.id,a.id===g.id?1:0]))));
  if(shares.some(w=>!Number.isFinite(w)||w< -1e-6)||Math.abs(shares.reduce((s,w)=>s+w,0)-1)>1e-5)return {combined:null,reason:'Regional calculation unavailable'};
- const strength=shares.reduce((s,w,i)=>s+w*clamp((66-valid[i].ageMinutes)/36,0,1),0);
- return {combined:{raw,correction:raw*strength,strength,gauges:valid.map((g,i)=>({...g,share:Math.max(0,shares[i])})),method:'regional-graph',excluded:gauges.length-valid.length},reason:''};
+ const tapers=valid.map(g=>clamp((66-g.ageMinutes)/36,0,1));
+ const strength=shares.reduce((s,w,i)=>s+w*tapers[i],0);
+ const correction=shares.reduce((s,w,i)=>s+w*valid[i].residual*tapers[i],0);
+ return {combined:{raw,correction,strength,gauges:valid.map((g,i)=>({...g,share:Math.max(0,shares[i])})),method:'regional-graph',excluded:gauges.length-valid.length},reason:''};
 }
 
 function projectedCorrection(combined,when,now){if(!combined)return 0;const hours=(when-now)/3600000;
