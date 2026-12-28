@@ -25,7 +25,9 @@ test('Honeymoon missing Clearwater uses network',()=>{const g=M.combineRegional(
 test('consistent constant field',()=>close(M.harmonicResidual(H,{[K]:.6,[S]:.6,[P]:.6}),.6));
 test('unsupported target',()=>assert.equal(M.harmonicResidual('bogus',{[C]:1}),null));
 test('extreme rejected',()=>assert.equal(M.combineRegional(H,[gauge(C,4),gauge(K,3.9)],N).combined,null));
-test('conflicting anchors rejected',()=>assert.equal(M.combineRegional(H,[gauge(C,-.8),gauge(K,.8)],N).combined,null));
+test('conflicting remote anchors rejected',()=>assert.equal(M.combineRegional(H,[gauge(S,-.8),gauge(K,.8)],N).combined,null));
+test('distant extremes do not suppress direct gauge',()=>close(M.combineRegional(H,[gauge(C,.4),gauge(K,4)],N).combined.correction,.4));
+test('mixed age applies taper only to its anchor contribution',()=>{const full=M.combineRegional(H,[gauge(K,1),gauge(S,0)],N).combined;const aged=M.combineRegional(H,[gauge(K,1,65),gauge(S,0)],N).combined;close(aged.correction,full.correction/36);});
 test('age taper',()=>close(M.combineRegional(H,[gauge(C,1,48)],N).combined.correction,.5));
 test('newest duplicate used',()=>close(M.combineRegional(H,[gauge(C,.3,6),gauge(C,.6,0)],N).combined.correction,.6));
 test('strictly finite and convex 500 randomized anchor cases',()=>{for(let i=0;i<500;i++){const ids=[C,K,S,P,O],anchors=Object.fromEntries(ids.filter((id,j)=>((i+1)>>(j%5))&1).map((id,j)=>[id,Math.sin(i+j)]));if(!Object.keys(anchors).length)continue;for(const id of [...ids,H]){const v=M.harmonicResidual(id,anchors);assert(Number.isFinite(v));assert(v<=Math.max(...Object.values(anchors))+1e-7&&v>=Math.min(...Object.values(anchors))-1e-7);}}});
