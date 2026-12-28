@@ -1,0 +1,34 @@
+// Run from any directory: node tests/regional-graph.cjs
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const source=html.match(/<script>\n\/\* Florida Tidecast V2:[\s\S]*?<\/script>/)?.[0];
+if(!source)throw Error('TideMath inline script missing');
+const isolated={module:{exports:{}}};
+vm.runInNewContext(source.replace(/^<script>\n/,'').replace(/<\/script>$/,''),isolated);
+const math=isolated.module.exports;
+const assert=require('node:assert/strict');
+const M=math, N=Date.UTC(2026,11,28,17), C='8726724', H='8726809', K='8727520', S='8726520', P='8726384', O='8726607';
+const pin={lat:28.0618,lng:-82.8135}, base={id:H};
+const gauge=(id,residual,age=0,extra={})=>({id,residual,observationTime:N-age*60000,graphHarmonic:true,graphQuality:true,...extra});
+let count=0;function test(name,fn){fn();count++;console.log('PASS '+name);}
+const close=(a,b,e=1e-7)=>assert.ok(Math.abs(a-b)<e,a+' != '+b);
+test('eligible Honeymoon station and near pin; excluded Miami/Cedar/far pin',()=>{assert(M.regionalEligible(pin,base));assert(!M.regionalEligible(pin,{id:'8723214'}));assert(!M.regionalEligible(pin,{id:K}));assert(!M.regionalEligible({lat:28.8,lng:-82.8},base));});
+test('all missing',()=>assert.equal(M.combineRegional(H,[],N).combined,null));
+test('stale anchors',()=>assert.equal(M.combineRegional(H,[gauge(C,.5,66),gauge(K,.6,100)],N).combined,null));
+test('future invalid',()=>assert.equal(M.combineRegional(H,[gauge(C,.5,-9)],N).combined,null));
+test('invalid quality and coarse prediction',()=>assert.equal(M.combineRegional(H,[gauge(C,.5,0,{graphQuality:false}),gauge(K,.5,0,{graphHarmonic:false})],N).combined,null));
+test('one directly connected anchor',()=>close(M.combineRegional(H,[gauge(C,.5)],N).combined.correction,.5));
+test('one remote anchor unavailable',()=>assert.equal(M.combineRegional(H,[gauge(K,.5)],N).combined,null));
+test('exact measured station not diluted',()=>close(M.combineRegional(C,[gauge(C,.5),gauge(K,.9),gauge(S,1)],N).combined.correction,.5));
+test('Honeymoon follows Clearwater leaf',()=>close(M.combineRegional(H,[gauge(C,.5),gauge(K,.9),gauge(S,1)],N).combined.correction,.5));
+test('Honeymoon missing Clearwater uses network',()=>{const g=M.combineRegional(H,[gauge(K,.3),gauge(S,1),gauge(P,.8)],N).combined;assert(g);assert(g.correction>.3&&g.correction<1);close(g.gauges.reduce((s,x)=>s+x.share,0),1);});
+test('consistent constant field',()=>close(M.harmonicResidual(H,{[K]:.6,[S]:.6,[P]:.6}),.6));
+test('unsupported target',()=>assert.equal(M.harmonicResidual('bogus',{[C]:1}),null));
+test('extreme rejected',()=>assert.equal(M.combineRegional(H,[gauge(C,4),gauge(K,3.9)],N).combined,null));
+test('conflicting anchors rejected',()=>assert.equal(M.combineRegional(H,[gauge(C,-.8),gauge(K,.8)],N).combined,null));
+test('age taper',()=>close(M.combineRegional(H,[gauge(C,1,48)],N).combined.correction,.5));
+test('newest duplicate used',()=>close(M.combineRegional(H,[gauge(C,.3,6),gauge(C,.6,0)],N).combined.correction,.6));
+test('strictly finite and convex 500 randomized anchor cases',()=>{for(let i=0;i<500;i++){const ids=[C,K,S,P,O],anchors=Object.fromEntries(ids.filter((id,j)=>((i+1)>>(j%5))&1).map((id,j)=>[id,Math.sin(i+j)]));if(!Object.keys(anchors).length)continue;for(const id of [...ids,H]){const v=M.harmonicResidual(id,anchors);assert(Number.isFinite(v));assert(v<=Math.max(...Object.values(anchors))+1e-7&&v>=Math.min(...Object.values(anchors))-1e-7);}}});
+test('future decay and historical no correction',()=>{close(M.projectedCorrection({correction:1},N+9*3600000,N),Math.exp(-1));close(M.projectedCorrection({correction:1},N-2*3600000,N),0)});
+test('outside region V2 input unchanged',()=>{const v=M.combineResiduals([{residual:1,weight:1,regionWeight:1,distanceKm:4}]);close(v.correction,.94)});
+console.log(count+' tests passed');
